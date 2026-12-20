@@ -1,0 +1,19 @@
+{
+  "name": "RadioTEDU Togg Kokpit",
+  "short_name": "RadioTEDU",
+  "description": "RadioTEDU araç içi Togg TruOS 29 inç kokpit deneyimi",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#0C0D0F",
+  "theme_color": "#E31E26",
+  "lang": "tr",
+  "icons": [
+    {
+      "src": "/assets/stations/radiotedu.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

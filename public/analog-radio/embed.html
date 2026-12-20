@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="tr" data-theme="dark" data-gear="P" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RadioTEDU Analog Radyo</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: transparent;
+      }
+
+      /* Hidden bridge DOM: never visible or clickable */
+      [data-rt-player] {
+        position: fixed !important;
+        left: -9999px !important;
+        top: -9999px !important;
+        opacity: 0 !important;
+        pointer-events: none !important;
+        transform: none !important;
+      }
+
+      /* Seamless cockpit integration: let DancingAmbientBg peek through margins */
+      .rt-ar {
+        background: transparent !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+      }
+      .rt-ar::before,
+      .rt-ar::after {
+        display: none !important;
+      }
+
+      /* Drive (D) mode: smoothly collapse news slider & center RadioTEDU logo */
+      html[data-gear] .rt-ar .rt-ar__news {
+        animation: none !important;
+        opacity: 1;
+        transform: translateX(0) scaleX(1);
+        transform-origin: right center;
+        clip-path: inset(0 0 0 0);
+        transition:
+          opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+          transform 0.48s cubic-bezier(0.22, 1, 0.36, 1),
+          clip-path 0.48s cubic-bezier(0.22, 1, 0.36, 1) !important;
+        will-change: opacity, transform, clip-path;
+      }
+
+      html[data-gear] .rt-ar .rt-ar__news::before {
+        animation: none !important;
+      }
+
+      html[data-gear='D'] .rt-ar .rt-ar__news {
+        opacity: 0 !important;
+        transform: translateX(48px) scaleX(0.92) !important;
+        clip-path: inset(0 0 0 100%) !important;
+        pointer-events: none !important;
+      }
+
+      html[data-gear='D'] .rt-ar .rt-ar__ntrack {
+        animation-play-state: paused !important;
+      }
+
+      html[data-gear] .rt-ar:not(.is-compact) .rt-ar__logo {
+        left: 14px;
+        transform: translateX(0) scale(1);
+        transition:
+          left 0.56s cubic-bezier(0.22, 1, 0.36, 1),
+          transform 0.56s cubic-bezier(0.22, 1, 0.36, 1),
+          box-shadow 0.56s ease !important;
+        will-change: left, transform;
+      }
+
+      html[data-gear='D'] .rt-ar:not(.is-compact) .rt-ar__logo {
+        left: 50% !important;
+        transform: translateX(-50%) scale(1.08) !important;
+        box-shadow:
+          inset 0 0 0 2px var(--plate),
+          inset 0 0 0 3px rgba(200, 160, 90, 0.72),
+          0 6px 18px rgba(0, 0, 0, 0.58) !important;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      data-rt-player
+      data-kind="station"
+      aria-hidden="true"
+    >
+      <div class="rt-player__actions">
+        <div class="rt-volume">
+          <input
+            id="rt-bridge-vol"
+            type="range"
+            min="0"
+            max="1"
+            step="0.01"
+            value="0.85"
+          />
+        </div>
+      </div>
+    </div>
+
+    <script>
+      (function () {
+        var ORIGIN = window.location.origin;
+
+        var STATIONS = [
+          { id: 'radiotedu-main', title: 'RadioTEDU' },
+          { id: 'radiotedu-classic', title: 'RadioTEDU Classical' },
+          { id: 'radiotedu-jazz', title: 'RadioTEDU Jazz' },
+          { id: 'radiotedu-lofi', title: 'RadioTEDU Lo-Fi' },
+          { id: 'radiotedu-energize', title: 'RadioTEDU Energize' },
+          { id: 'radiotedu-rock', title: 'RadioTEDU Rock' },
+          { id: 'radiotedu-maincharacter', title: 'Main Character' },
+        ];
+
+        // Same-origin Vite proxy to prevent CORS/404 console errors
+        window.RT_ANALOG_RADIO_API = '/api/analog';
+
+        // Pre-seed exact 7 cockpit stations so presets 1-7 render immediately
+        try {
+          var raw = localStorage.getItem('rtAnalogRadioCache1');
+          var cache = raw ? JSON.parse(raw) : {};
+          if (!cache || typeof cache !== 'object') cache = {};
+          cache.stations = STATIONS;
+          localStorage.setItem('rtAnalogRadioCache1', JSON.stringify(cache));
+        } catch (_err) {
+          // ignore storage restrictions
+        }
+
+        var state = {
+          playing: false,
+          stationId: 'radiotedu-main',
+          title: 'RadioTEDU',
+          subtitle: 'Canlı Yayın',
+          artwork: '/assets/stations/radiotedu.png',
+          volume: 0.85,
+          theme: 'dark',
+          gear: 'P',
+        };
+
+        var applyingFromParent = false;
+        var volInput = document.getElementById('rt-bridge-vol');
+
+        function applyTheme(nextTheme) {
+          var t = nextTheme === 'light' ? 'light' : 'dark';
+          document.documentElement.setAttribute('data-theme', t);
+          document.documentElement.classList.toggle('dark', t === 'dark');
+          document.documentElement.classList.toggle('light', t === 'light');
+        }
+
+        function postToParent(msg) {
+          try {
+            window.parent.postMessage(msg, ORIGIN);
+          } catch (_err) {
+            // ignore
+          }
+        }
+
+        // Official RadioTEDUPlayer v1 bridge consumed by radiotedu-analog-radio.js
+        window.RadioTEDUPlayer = {
+          version: 1,
+          getState: function () {
+            return {
+              playing: state.playing,
+              stationId: state.stationId,
+              title: state.title,
+              subtitle: state.subtitle,
+              artwork: state.artwork,
+            };
+          },
+          toggle: function () {
+            postToParent({ type: 'analog:toggle' });
+          },
+          playStationById: function (id) {
+            if (!id) return;
+            postToParent({ type: 'analog:selectStation', stationId: String(id) });
+          },
+        };
+
+        // Forward analog volume knob changes to parent audio engine
+        if (volInput) {
+          volInput.addEventListener('input', function () {
+            if (applyingFromParent) return;
+            var v = Number(volInput.value);
+            if (!Number.isFinite(v)) return;
+            var clamped = Math.max(0, Math.min(1, v));
+            state.volume = clamped;
+            postToParent({ type: 'analog:setVolume', volume: clamped });
+          });
+        }
+
+        // Receive authoritative cockpit state from React parent
+        window.addEventListener('message', function (e) {
+          if (e.origin !== ORIGIN) return;
+          var data = e.data;
+          if (!data || data.type !== 'analog:state' || !data.payload) return;
+          var p = data.payload;
+
+          if (typeof p.playing === 'boolean') state.playing = p.playing;
+          if (typeof p.stationId === 'string' && p.stationId) state.stationId = p.stationId;
+          if (typeof p.title === 'string') state.title = p.title;
+          if (typeof p.subtitle === 'string') state.subtitle = p.subtitle;
+          if (typeof p.artwork === 'string') state.artwork = p.artwork;
+          if (p.theme === 'light' || p.theme === 'dark') {
+            state.theme = p.theme;
+            applyTheme(p.theme);
+          }
+          if (p.gear === 'P' || p.gear === 'D') {
+            state.gear = p.gear;
+            document.documentElement.setAttribute('data-gear', p.gear);
+          }
+
+          if (typeof p.volume === 'number' && Number.isFinite(p.volume) && volInput) {
+            var clamped = Math.max(0, Math.min(1, p.volume));
+            state.volume = clamped;
+            applyingFromParent = true;
+            try {
+              volInput.value = String(clamped);
+            } finally {
+              applyingFromParent = false;
+            }
+          }
+
+          document.dispatchEvent(new CustomEvent('radiotedu:playerstate'));
+        });
+
+        // Capture-phase interception: close returns to Kokpit, backdrop never blanks screen,
+        // driving gear blocks external popups, and /api/analog/ links rewrite to radiotedu.com.
+        document.addEventListener(
+          'click',
+          function (e) {
+            var target = e.target;
+            if (!target || typeof target.closest !== 'function') return;
+
+            var closeBtn = target.closest('.rt-ar__close');
+            if (closeBtn) {
+              e.preventDefault();
+              e.stopImmediatePropagation();
+              postToParent({ type: 'analog:close' });
+              return;
+            }
+
+            if (target.classList && target.classList.contains('rt-ar')) {
+              e.stopImmediatePropagation();
+              return;
+            }
+
+            var anchor = target.closest('.rt-ar__news a, .rt-ar__hist a');
+            if (anchor) {
+              if (state.gear === 'D') {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                return;
+              }
+              var href = anchor.getAttribute('href') || '';
+              if (href.indexOf('/api/analog/') === 0) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                var realUrl = 'https://radiotedu.com' + href.slice('/api/analog'.length);
+                window.open(realUrl, '_blank', 'noopener,noreferrer');
+              }
+            }
+          },
+          true,
+        );
+
+        document.addEventListener(
+          'keydown',
+          function (e) {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              e.stopImmediatePropagation();
+              postToParent({ type: 'analog:close' });
+            }
+          },
+          true,
+        );
+      })();
+    </script>
+
+    <script src="./radiotedu-analog-radio.js"></script>
+
+    <script>
+      (function () {
+        var ORIGIN = window.location.origin;
+        var MIN_DESKTOP_W = 820;
+        var rafFit = 0;
+
+        function fitAnalogToViewport() {
+          var panel = document.querySelector('.rt-ar');
+          var radioCase = panel && panel.querySelector('.rt-ar__case');
+          if (!panel || !radioCase) return;
+          if (panel.classList.contains('is-compact')) return;
+
+          var W = window.innerWidth;
+          var H = window.innerHeight;
+          if (!W || !H || W >= MIN_DESKTOP_W) return;
+
+          // Upstream position() clamps base width to min(780, W), which makes scale=1
+          // even when the 3-column radio layout needs ~820px. Force a safe base width
+          // and scale proportionally so LEDs, close button, and side cards never clip.
+          panel.style.setProperty('--rt-ar-scale', '1');
+          panel.style.setProperty('--rt-ar-w', MIN_DESKTOP_W + 'px');
+          panel.style.setProperty('--rt-ar-h', 'auto');
+
+          var naturalH = Math.max(radioCase.offsetHeight || 480, 420);
+          var naturalW = Math.max(radioCase.scrollWidth || MIN_DESKTOP_W, MIN_DESKTOP_W);
+          var k = Math.max(0.4, Math.min(W / naturalW, H / (naturalH + 8), 1));
+          panel.style.setProperty('--rt-ar-scale', k.toFixed(3));
+          panel.style.setProperty('--rt-ar-w', (W / k).toFixed(1) + 'px');
+          panel.style.setProperty('--rt-ar-h', (H / k).toFixed(1) + 'px');
+        }
+
+        function scheduleFit() {
+          window.cancelAnimationFrame(rafFit);
+          rafFit = window.requestAnimationFrame(function () {
+            window.requestAnimationFrame(fitAnalogToViewport);
+          });
+        }
+
+        function openAnalog() {
+          var btn = document.querySelector('[data-rt-analog-open]');
+          if (btn) btn.click();
+          scheduleFit();
+          window.setTimeout(fitAnalogToViewport, 120);
+          try {
+            window.parent.postMessage({ type: 'analog:ready' }, ORIGIN);
+          } catch (_err) {
+            // ignore
+          }
+        }
+
+        window.addEventListener('resize', scheduleFit);
+        if (window.ResizeObserver) {
+          new ResizeObserver(scheduleFit).observe(document.documentElement);
+        }
+
+        if (document.querySelector('[data-rt-analog-open]')) {
+          openAnalog();
+        } else {
+          document.addEventListener('DOMContentLoaded', openAnalog, { once: true });
+          window.setTimeout(function () {
+            if (!document.querySelector('.rt-ar.is-open')) openAnalog();
+          }, 80);
+        }
+      })();
+    </script>
+  </body>
+</html>
